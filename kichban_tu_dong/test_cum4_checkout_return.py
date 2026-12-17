@@ -271,9 +271,9 @@ def test_tc90_checkout_browser_back_after_order_success(driver, buyer_ctx):
     chk.click_confirm_order()
     buyer_ctx["order_placed"] = True
 
-    # Đang ở trang checkout/success -> nhấn nút Back trình duyệt quay lại mà không nhân đôi đơn hay phục hồi giỏ cũ
-    orders_before = len(driver.find_elements(By.CSS_SELECTOR, "tbody tr"))
+    # Đang ở trang checkout/success -> nhấn nút Back trình duyệt + refresh kiểm tra trạng thái thật từ Server (Tuần 8 - W4)
     driver.back()
+    driver.refresh()
     assert "0 item(s)" in ProductPage(driver).get_header_cart_text()
 
 

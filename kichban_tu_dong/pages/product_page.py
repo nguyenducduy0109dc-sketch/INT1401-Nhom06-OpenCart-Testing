@@ -46,9 +46,10 @@ class ProductPage(BasePage):
         self.wait.until(EC.visibility_of_element_located(ProductPageLocators.ADD_TO_CART_BTN))
 
     def add_to_cart_with_qty(self, qty):
-        from selenium.common.exceptions import TimeoutException
         self.wait.until(
-            lambda d: d.execute_script("return document.readyState === 'complete' && typeof jQuery !== 'undefined';")
+            lambda d: d.execute_script(
+                "return document.readyState === 'complete' && typeof jQuery !== 'undefined' && jQuery.active === 0;"
+            )
         )
         self.driver.execute_script(
             "document.querySelectorAll('div.alert, div.text-danger').forEach(e => e.remove());"
@@ -57,19 +58,18 @@ class ProductPage(BasePage):
         el.clear()
         el.send_keys(str(qty))
 
-        for attempt in range(2):
-            btn = self.wait.until(EC.element_to_be_clickable(ProductPageLocators.ADD_TO_CART_BTN))
-            self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", btn)
-            btn.click()
-            try:
-                WebDriverWait(self.driver, 8 if attempt == 0 else 14).until(
-                    lambda d: len(d.find_elements(*ProductPageLocators.ALERT_SUCCESS)) > 0
-                    or len(d.find_elements(*ProductPageLocators.FIELD_DANGER)) > 0
-                )
-                return
-            except TimeoutException:
-                if attempt == 1:
-                    raise
+        btn = self.wait.until(EC.element_to_be_clickable(ProductPageLocators.ADD_TO_CART_BTN))
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", btn)
+        btn.click()
+
+        # Chờ đúng 1 lượt AJAX duy nhất hoàn tất (jQuery.active === 0 và thông báo đã có nội dung chữ)
+        WebDriverWait(self.driver, 20).until(
+            lambda d: d.execute_script("return typeof jQuery !== 'undefined' && jQuery.active === 0;")
+            and (
+                any(e.text.strip() for e in d.find_elements(*ProductPageLocators.ALERT_SUCCESS))
+                or any(e.text.strip() for e in d.find_elements(*ProductPageLocators.FIELD_DANGER))
+            )
+        )
 
     def wait_for_header_cart_contains(self, expected_substring):
         return self.wait.until(
