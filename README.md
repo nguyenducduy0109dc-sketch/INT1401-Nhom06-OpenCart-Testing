@@ -25,7 +25,7 @@
 | **Nguyễn Đức Duy** *(Nhóm trưởng)* | **Cụm 1:** Giỏ hàng, Coupon, Gift Certificate & Ước tính Ship | `TC-00` → `TC-24` (25 ca) | 23 | 02 | **21 Pass / 04 Fail** | `BUG-01`, `BUG-02`, `BUG-03`, `BUG-04` |
 | **Nguyễn Tùng Anh** | **Cụm 2:** Đăng ký, Đăng nhập, Khóa tạm & Sổ địa chỉ | `TC-25` → `TC-49` (25 ca) | 25 | 00 | **23 Pass / 02 Fail** | `BUG-05`, `BUG-06` |
 | **Phạm Văn Khang** | **Cụm 3:** Tìm kiếm, Lọc danh mục, So sánh & Review | `TC-50` → `TC-74` (25 ca) | 20 | 05 | **25 Pass / 00 Fail** | — |
-| **Đỗ Duy Anh** | **Cụm 4:** Checkout 6 bước, Lịch sử đơn, Đổi trả & Hộp trắng | `TC-75` → `TC-99` (25 ca) | 25 | 00 | **24 Pass / 01 Fail** | `BUG-07` |
+| **Nguyễn Duy Anh** | **Cụm 4:** Checkout 6 bước, Lịch sử đơn, Đổi trả & Hộp trắng | `TC-75` → `TC-99` (25 ca) | 25 | 00 | **24 Pass / 01 Fail** | `BUG-07` |
 | **Dương Huy Phương** | **Cụm 5:** Affiliate, Tiền tệ, Hiệu năng F12, GUI & Bảo mật | `TC-100` → `TC-124` (25 ca) | 15 | 10 | **25 Pass / 00 Fail** | — |
 | **TỔNG TOÀN NHÓM** | **05 Cụm Chức năng & Phi chức năng** | **125 Test Cases** | **108 (`86,4%`)** | **17 (`13,6%`)** | **118 Pass (`94,4%`) / 07 Fail (`5,6%`)** | **07 Bugs thực tế** |
 
