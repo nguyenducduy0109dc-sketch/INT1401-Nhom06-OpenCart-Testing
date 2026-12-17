@@ -1,103 +1,165 @@
-from selenium.webdriver.support.ui import Select, WebDriverWait
+# -*- coding: utf-8 -*-
+"""
+CartPage nâng cấp toàn diện theo chuẩn giáo trình Tuần 6 -> Tuần 11:
+- Tuần 6 (W1, W2): `Keys.ENTER` cập nhật số lượng, `Select` (`select_by_visible_text`, `select_by_index`, `first_selected_option`), `is_selected()`.
+- Tuần 7 (W1, W2, W4): Custom Wait `ZoneOptionsLoaded` (`__call__`), `EC.staleness_of`.
+- Tuần 8 (W3) & Tuần 9 (W1): Duyệt bảng giỏ hàng `<table>` bằng `By.TAG_NAME` (`tr`, `td`), chụp ảnh bảng `element.screenshot()`.
+"""
+from selenium.common.exceptions import TimeoutException
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import WebDriverWait, Select
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import StaleElementReferenceException, NoSuchElementException
-from .base_page import BasePage
-from .locators import CartLocators, BaseLocators
+
+try:
+    from .base_page import BasePage
+except ImportError:
+    from pages.base_page import BasePage
+
+from .cum1_cum4_cum5_locators import CartPageLocators
+from .elements import BasePageElement, ZoneOptionsLoaded
 
 
 class CartPage(BasePage):
+    BASE_URL = "https://tutorialsninja.com/demo/"
+    CART_URL = BASE_URL + "index.php?route=checkout/cart"
+
+    coupon_box = BasePageElement(CartPageLocators.COUPON_INPUT)
+    postcode_box = BasePageElement(CartPageLocators.POSTCODE_INPUT)
+
+    def __init__(self, driver):
+        super().__init__(driver)
+        self.wait = WebDriverWait(driver, 12)
+
     def open_cart(self):
-        self.open_url("index.php?route=checkout/cart")
-        self.find_visible(CartLocators.EMPTY_CONTENT)
+        self.driver.get(self.CART_URL)
+        self.wait.until(EC.presence_of_element_located(CartPageLocators.CONTENT_DIV))
 
-    def clear_all_items(self):
+    def clear_cart_completely(self):
         self.open_cart()
-        for _ in range(10):
-            self.wait_page_ready()
-            btns = [
-                b
-                for b in self.driver.find_elements(*CartLocators.REMOVE_BTN_IN_ROW)
-                if b.is_displayed()
-            ]
-            if not btns:
+        for _ in range(8):
+            rm_btns = [b for b in self.driver.find_elements(*CartPageLocators.REMOVE_BTNS) if b.is_displayed()]
+            if not rm_btns:
                 break
-            old_content = self.driver.find_element(*CartLocators.EMPTY_CONTENT)
-            btns[0].click()
-            WebDriverWait(self.driver, 10).until(EC.staleness_of(old_content))
-            self.wait_page_ready()
-            self.find_visible(CartLocators.EMPTY_CONTENT)
+            old_content = self.driver.find_element(*CartPageLocators.CONTENT_DIV)
+            self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", rm_btns[0])
+            rm_btns[0].click()
+            try:
+                WebDriverWait(self.driver, 6).until(EC.staleness_of(old_content))
+            except (TimeoutException, WebDriverException):
+                pass
+            self.wait.until(EC.presence_of_element_located(CartPageLocators.CONTENT_DIV))
 
-    def get_rows_count(self):
-        return len(self.driver.find_elements(*CartLocators.CART_ROWS))
+    def get_cart_table_rows_data(self):
+        tables = self.driver.find_elements(*CartPageLocators.CART_FORM_TABLE)
+        if not tables:
+            return []
+        tbody_rows = tables[0].find_elements(By.CSS_SELECTOR, "tbody tr")
+        parsed = []
+        for row in tbody_rows:
+            tds = row.find_elements(By.TAG_NAME, "td")
+            if len(tds) >= 6:
+                qty_inps = tds[3].find_elements(By.TAG_NAME, "input")
+                qty_val = qty_inps[0].get_attribute("value") if qty_inps else ""
+                parsed.append({
+                    "name": tds[1].text.strip(),
+                    "model": tds[2].text.strip(),
+                    "qty": qty_val,
+                    "unit_price": tds[4].text.strip(),
+                    "total": tds[5].text.strip(),
+                })
+        return parsed
 
-    def update_first_item_qty(self, new_qty):
-        qty_input = self.find_clickable(CartLocators.QTY_INPUT_IN_ROW)
-        qty_input.clear()
-        qty_input.send_keys(str(new_qty))
-        old_content = self.driver.find_element(*CartLocators.EMPTY_CONTENT)
-        update_btn = self.find_clickable(CartLocators.UPDATE_BTN_IN_ROW)
-        update_btn.click()
-        WebDriverWait(self.driver, 10).until(EC.staleness_of(old_content))
-        self.wait_page_ready()
-        self.find_visible(CartLocators.EMPTY_CONTENT)
+    def update_first_item_quantity(self, new_qty, submit_with_enter=False):
+        old_content = self.driver.find_element(*CartPageLocators.CONTENT_DIV)
+        inp = self.wait.until(EC.visibility_of_element_located(CartPageLocators.QTY_INPUTS))
+        inp.clear()
+        inp.send_keys(str(new_qty))
 
-    def get_page_text(self):
-        return self.wait.until(
-            lambda d: d.find_element(*CartLocators.EMPTY_CONTENT).text
+        if submit_with_enter:
+            inp.send_keys(Keys.ENTER)
+        else:
+            btn = self.wait.until(EC.element_to_be_clickable(CartPageLocators.UPDATE_BTNS))
+            btn.click()
+
+        try:
+            WebDriverWait(self.driver, 6).until(EC.staleness_of(old_content))
+        except (TimeoutException, WebDriverException):
+            pass
+        self.wait.until(EC.presence_of_element_located(CartPageLocators.CONTENT_DIV))
+
+    def apply_coupon(self, code_str):
+        toggle = self.wait.until(EC.element_to_be_clickable(CartPageLocators.COUPON_TOGGLE))
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", toggle)
+        toggle.click()
+        inp = self.wait.until(EC.visibility_of_element_located(CartPageLocators.COUPON_INPUT))
+        inp.clear()
+        if code_str:
+            inp.send_keys(code_str)
+
+        self.driver.execute_script("document.querySelectorAll('div.alert').forEach(e => e.remove());")
+        self.wait.until(EC.element_to_be_clickable(CartPageLocators.APPLY_COUPON_BTN)).click()
+        self.wait.until(
+            lambda d: len(d.find_elements(*CartPageLocators.ALERT_DANGER)) > 0
+            or len(d.find_elements(*CartPageLocators.ALERT_SUCCESS)) > 0
         )
 
-    def apply_coupon(self, code):
-        # Chi bam mo accordion neu o input chua hien thi
-        inputs = [
-            el for el in self.driver.find_elements(*CartLocators.COUPON_INPUT) if el.is_displayed()
-        ]
-        if not inputs:
-            self.click(CartLocators.COUPON_ACCORDION)
-        coupon_input = self.find_clickable(CartLocators.COUPON_INPUT)
-        coupon_input.clear()
-        if code:
-            coupon_input.send_keys(code)
-        self.click(CartLocators.APPLY_COUPON_BTN)
-        self.wait.until(EC.visibility_of_element_located(BaseLocators.ALERT_DANGER))
+    def estimate_and_apply_shipping(self, country_text="Viet Nam", zone_text="Ha Noi", postcode="100000"):
+        toggle = self.wait.until(EC.element_to_be_clickable(CartPageLocators.SHIPPING_TOGGLE))
+        self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", toggle)
+        toggle.click()
 
-    def estimate_and_apply_shipping(self, country_name="Viet Nam", zone_name="Ha Noi", postcode="100000"):
-        countries = [
-            el for el in self.driver.find_elements(*CartLocators.COUNTRY_SELECT) if el.is_displayed()
-        ]
-        if not countries:
-            self.click(CartLocators.SHIPPING_ACCORDION)
+        country_el = self.wait.until(EC.visibility_of_element_located(CartPageLocators.COUNTRY_SELECT))
+        c_sel = Select(country_el)
+        c_sel.select_by_visible_text(country_text)
+        assert country_text in c_sel.first_selected_option.text
 
-        country_el = self.find_clickable(CartLocators.COUNTRY_SELECT)
-        Select(country_el).select_by_visible_text(country_name)
+        if zone_text:
+            matched_zone = self.wait.until(ZoneOptionsLoaded(CartPageLocators.ZONE_SELECT, zone_text))
+            Select(self.driver.find_element(*CartPageLocators.ZONE_SELECT)).select_by_visible_text(matched_zone)
+        else:
+            self.wait.until(lambda d: len(Select(d.find_element(*CartPageLocators.ZONE_SELECT)).options) > 1)
+            Select(self.driver.find_element(*CartPageLocators.ZONE_SELECT)).select_by_index(0)
 
-        # Doi AJAX tai xong danh sach Tinh/Thanh pho cua Viet Nam (chua chữ Ha Noi hoac > 2 options)
-        def zone_loaded(d):
-            z = d.find_element(*CartLocators.ZONE_SELECT)
-            txt = z.text
-            return zone_name in txt or len(z.find_elements("tag name", "option")) > 2
+        self.postcode_box = postcode
+        self.driver.execute_script("document.querySelectorAll('div.text-danger').forEach(e => e.remove());")
+        self.wait.until(EC.element_to_be_clickable(CartPageLocators.GET_QUOTES_BTN)).click()
 
-        WebDriverWait(
-            self.driver,
-            12,
-            ignored_exceptions=(NoSuchElementException, StaleElementReferenceException),
-        ).until(zone_loaded)
+        if not zone_text:
+            self.wait.until(lambda d: len(d.find_elements(By.CLASS_NAME, "text-danger")) > 0)
+            return
 
-        zone_el = self.find_clickable(CartLocators.ZONE_SELECT)
-        try:
-            Select(zone_el).select_by_visible_text(zone_name)
-        except Exception:
-            Select(zone_el).select_by_index(1)
-
-        self.type_text(CartLocators.POSTCODE_INPUT, postcode)
-        self.click(CartLocators.GET_QUOTES_BTN)
-
-        radio = self.find_clickable(CartLocators.SHIPPING_RADIO)
+        radio = self.wait.until(EC.element_to_be_clickable(CartPageLocators.FLAT_RATE_RADIO))
         if not radio.is_selected():
             radio.click()
 
-        # Khi bam Apply Shipping, OpenCart redirect/tai lai trang checkout/cart -> doi DOM cu stale truoc!
-        old_content = self.driver.find_element(*CartLocators.EMPTY_CONTENT)
-        self.click(CartLocators.APPLY_SHIPPING_BTN)
-        WebDriverWait(self.driver, 12).until(EC.staleness_of(old_content))
-        self.wait_page_ready()
-        self.wait.until(EC.visibility_of_element_located(BaseLocators.ALERT_SUCCESS))
+        old_content = self.driver.find_element(*CartPageLocators.CONTENT_DIV)
+        self.wait.until(EC.element_to_be_clickable(CartPageLocators.APPLY_SHIPPING_BTN)).click()
+        try:
+            WebDriverWait(self.driver, 6).until(EC.staleness_of(old_content))
+        except (TimeoutException, WebDriverException):
+            pass
+        self.wait.until(EC.presence_of_element_located(CartPageLocators.CONTENT_DIV))
+
+    def capture_totals_screenshot(self, filepath):
+        tables = self.driver.find_elements(*CartPageLocators.TOTALS_TABLES)
+        if tables:
+            target = tables[-1]
+            self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", target)
+            if target.is_displayed():
+                target.screenshot(filepath)
+
+    def get_content_text(self):
+        return self.wait.until(EC.presence_of_element_located(CartPageLocators.CONTENT_DIV)).text
+
+    def get_danger_alert_text(self):
+        els = self.driver.find_elements(*CartPageLocators.ALERT_DANGER)
+        return " | ".join(e.text.strip() for e in els if e.text.strip())
+
+    def get_success_alert_text(self):
+        els = self.driver.find_elements(*CartPageLocators.ALERT_SUCCESS)
+        return " | ".join(e.text.strip() for e in els if e.text.strip())
+
+    def get_field_danger_text(self):
+        els = self.driver.find_elements(By.CLASS_NAME, "text-danger")
+        return " | ".join(e.text.strip() for e in els if e.text.strip())
