@@ -92,3 +92,23 @@ class ProductReviewLocators:
     REVIEW_TEXT_AREA = (By.ID, "input-review")
     REVIEW_SUBMIT_BTN = (By.ID, "button-review")
     REVIEW_FORM_ALERTS = (By.CSS_SELECTOR, "#form-review div.alert")
+
+
+class CustomerLocators:
+    """Cụm 2, bản Excel TC-25 đến TC-49."""
+    MENU = (By.CSS_SELECTOR, "#top-links .dropdown-toggle")
+    REGISTER = (By.CSS_SELECTOR, "#top-links a[href*='account/register']")
+    NEWS_NO = (By.CSS_SELECTOR, "input[name='newsletter'][value='0']")
+    DEFAULT_NO = (By.CSS_SELECTOR, "input[name='default'][value='0']")
+    ADDRESS_ROWS = (By.CSS_SELECTOR, "#content table tbody tr")
+    LOGOUT = (By.CSS_SELECTOR, "aside a[href*='account/logout']")
+    SUBMIT = (By.CSS_SELECTOR, "#content input[type='submit']")
+    FORM_ERRORS = (By.CSS_SELECTOR, "#content .text-danger, .alert-danger, .alert-warning")
+
+    @staticmethod
+    def field_error(field):
+        return (By.CSS_SELECTOR, f"#input-{field} ~ .text-danger")
+
+    @staticmethod
+    def content_link(label):
+        return By.XPATH, f"//*[@id='content']//a[normalize-space(.)='{label}']"

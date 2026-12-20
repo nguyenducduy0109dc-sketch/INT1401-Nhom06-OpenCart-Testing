@@ -1,3 +1,15 @@
 __pycache__/
 .pytest_cache/
 *.pyc
+
+# Local Selenium runs (Cum 2)
+.venv/
+.env
+.env.*
+/anh/cum2/
+/anh/TC-2[5-9]-*.png
+/anh/TC-[34][0-9]-*.png
+/bao_cao_chay/[0-9]*_[0-9]*.html
+/bao_cao_chay/[0-9]*_[0-9]*.xml
+/bao_cao_chay/TC40_*.html
+/bao_cao_chay/TC40_*.xml

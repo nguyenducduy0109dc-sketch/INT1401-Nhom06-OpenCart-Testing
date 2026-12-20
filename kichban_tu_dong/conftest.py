@@ -24,7 +24,8 @@ def driver(request):
     options = Options()
     options.add_argument("--window-size=1920,1080")
     options.add_argument("--disable-notifications")
-    options.add_argument("--ignore-certificate-errors")
+    if request.module.__name__.split(".")[-1] != "test_cum2_account":
+        options.add_argument("--ignore-certificate-errors")
     if request.config.getoption("--headless"):
         options.add_argument("--headless=new")
 
@@ -50,6 +51,9 @@ def pytest_runtest_makereport(item, call):
         else:
             tc_code = "TC-AUTO"
 
+        # TC-40 có email thật. Chỉ ca này tự lưu vùng thông báo đã kiểm tra.
+        if getattr(item, "originalname", None) == "test_tc40_forgot_registered_mailbox":
+            return
         run_round = item.config.getoption("--round")
         root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         anh_dir = os.path.join(root_dir, "anh")

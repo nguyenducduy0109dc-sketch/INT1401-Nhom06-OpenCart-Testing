@@ -1,343 +1,371 @@
-# -*- coding: utf-8 -*-
-"""
-Bộ kịch bản kiểm thử tự động Cụm 2: Đăng ký, Đăng nhập & Quản lý Tài khoản (25 ca: TC-25 -> TC-49).
-Áp dụng đầy đủ kiến thức thực hành Tuần 6 -> Tuần 11:
-- Tuần 6 (W1, W2): Phím đặc biệt `Keys.TAB`, `Keys.ENTER`, `get_attribute('value')`, `Select`, `is_selected()`, `is_enabled()`.
-- Tuần 7 (W1, W2, W3, W4): `WebDriverWait`, Custom Wait `__call__` (`ZoneOptionsLoaded`), JS Alert `switch_to.alert`, `EC.url_contains`.
-- Tuần 8 (W3, W4): Cuộn `execute_script`, chụp màn hình `save_screenshot` + `element.screenshot()`, kiểm tra Cookie phiên (`get_cookies`).
-- Tuần 11: Tổ chức Page Object chuẩn (`cum2_cum3_locators.py`, `elements.py`, `LoginPage`, `AccountPage`).
-"""
+"""Cụm 2 • TC-25 đến TC-49. Mỗi test có phiên Chrome riêng."""
+from base64 import b64decode
+from datetime import datetime
+from math import ceil
+from secrets import token_hex
+from pathlib import Path
 import os
-import time
-import pytest
-from pages.login_page import LoginPage
-from pages.account_page import AccountPage
-from pages.cum2_cum3_locators import CommonNavLocators
+import re
+from uuid import uuid4
 
-ANH_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "anh"))
-os.makedirs(ANH_DIR, exist_ok=True)
+import pytest
+from selenium.common.exceptions import TimeoutException
+
+from pages.account_page import CustomerPage
+from pages.cum2_cum3_locators import (CommonNavLocators, LoginPageLocators,
+                                      RegisterAccountLocators)
+
+# Tài khoản demo tạm thời. Mỗi mật khẩu thử dài 14 ký tự.
+PASSWORD = "Aa1!" + token_hex(5)
+NEW = "Bb2!" + token_hex(5)
+OTHER = "Cc3!" + token_hex(5)
+LIMIT = "Password must be between 4 and 20 characters!"
+NAME = "Last Name must be between 1 and 32 characters!"
+MISMATCH = "Password confirmation does not match password!"
+WRONG = "No match for E-Mail Address and/or Password."
+HOME = "12 Chua Boc"
+PRIMARY = "25 Thai Ha"
+SECOND = "18 Lang Ha"
+
+
+def fresh_email():
+    return f"n06_{datetime.now():%Y%m%d%H%M%S}_{uuid4().hex[:8]}@example.com"
+
+
+def capture_page(driver, path):
+    """Chụp toàn bộ tài liệu Chrome, kể cả trường nằm dưới vùng hiển thị."""
+    size = driver.execute_cdp_cmd("Page.getLayoutMetrics", {})["cssContentSize"]
+    clip = dict(x=0, y=0, width=ceil(size["width"]), height=ceil(size["height"]), scale=1)
+    shot = driver.execute_cdp_cmd("Page.captureScreenshot", {
+        "format": "png", "captureBeyondViewport": True, "clip": clip,
+    })
+    path.write_bytes(b64decode(shot["data"], validate=True))
+
+
+@pytest.fixture
+def page(driver, request):
+    current = CustomerPage(driver)
+    run = re.sub(r"[^a-zA-Z0-9_-]", "_", request.config.getoption("--round"))
+    folder = Path(__file__).resolve().parents[1] / "anh" / "cum2" / run
+    folder.mkdir(parents=True, exist_ok=True)
+    code = request.node.name.split("_")[1][2:]
+
+    def capture(label):
+        capture_page(driver, folder / f"TC-{code}-{label}.png")
+
+    current.evidence_folder = folder
+    current.capture = capture
+    try:
+        yield current
+    finally:
+        if code != "40":
+            capture("ket-qua")
+
+
+def create(page):
+    email = fresh_email()
+    page.register(email, PASSWORD)
+    page.require_page("success")
+    assert page.get_h1_text() == "Your Account Has Been Created!"
+    page.follow("Continue")
+    page.dashboard()
+    return email
 
 
 @pytest.fixture(scope="module")
-def shared_account():
-    """Tài khoản dùng chung khởi tạo từ TC-25 cho các ca kiểm tra trùng Email và Đăng nhập."""
-    ts = int(time.time() * 1000)
-    return {
-        "email": f"n06_cum2_{ts}@example.com",
-        "password": "Test@1234",
-        "created": False,
-    }
+def accounts():
+    # Chỉ chia sẻ tài khoản đọc. Chạy lẻ cũng tự tạo được dữ liệu.
+    return {}
 
 
-def _ensure_shared_account(driver, shared_account):
-    if not shared_account["created"]:
-        acc = AccountPage(driver)
-        acc.open_register()
-        acc.submit_register_form(
-            firstname="Tung Anh",
-            lastname="Nguyen",
-            email=shared_account["email"],
-            telephone="0912345678",
-            password=shared_account["password"],
-        )
-        shared_account["created"] = True
-        acc.ensure_logged_out()
+@pytest.fixture
+def existing(page, accounts):
+    if "email" not in accounts:
+        email = create(page)
+        page.sign_out()
+        accounts["email"] = email
+    return accounts["email"]
 
 
-# ==============================================================================
-# KBA-05: KIỂM TRA BIÊN 3 ĐIỂM ĐĂNG KÝ HỌ TÊN, EMAIL & SỐ ĐIỆN THOẠI (TC-25..TC-35: 11 CA)
-# Lệnh lọc KBA-05: pytest kichban_tu_dong/test_cum2_account.py -k "register_name or register_phone or tc25 or tc30" -v
-# ==============================================================================
-
-def test_tc25_register_valid_standard(driver, shared_account):
-    """TC-25: Đăng ký tài khoản mới thành công với bộ dữ liệu chuẩn hợp lệ."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(
-        firstname="Tung Anh",
-        lastname="Nguyen",
-        email=shared_account["email"],
-        telephone="0912345678",
-        password=shared_account["password"],
-    )
-    assert acc.is_account_created(), f"Đăng ký chuẩn thất bại. URL: {driver.current_url}"
-    assert len(acc.get_session_cookie_names()) > 0
-    shared_account["created"] = True
-    driver.save_screenshot(os.path.join(ANH_DIR, "TC-25-L2.png"))
+def sign_in(page, email, password=PASSWORD, enter=False):
+    page.open_login_page(reset_session=False)
+    page.login_with_credentials(email, password, submit_with_enter=enter)
+    page.dashboard()
 
 
-def test_tc26_register_name_empty_min_minus_1(driver):
-    """TC-26: Kiểm tra biên dưới rỗng Họ (First Name = 0 ký tự) khi đăng ký."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(firstname="")
-    assert not acc.is_account_created()
-    assert "First Name must be between 1 and 32 characters!" in acc.get_all_field_errors()
+def rejected(page, message, field=None, **changes):
+    page.register(changes.pop("email", fresh_email()),
+                  changes.pop("password", PASSWORD), **changes)
+    if page.route() == "account/success" and message == LIMIT:
+        pytest.fail("Hệ thống tạo tài khoản dù mật khẩu nằm ngoài giới hạn 4–20 ký tự.")
+    page.require_page("register")
+    page.expect_error(message, field)
 
 
-def test_tc27_register_name_min_1_char(driver):
-    """TC-27: Kiểm tra biên dưới hợp lệ Họ (First Name = 1 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(firstname="A")
-    assert acc.is_account_created(), f"Mốc biên 1 ký tự bị từ chối: {acc.get_all_field_errors()}"
+# KBA-05 • YC-07
+def test_tc25_register_and_open_profile(page):
+    email = create(page)
+    assert page.profile() == ("Minh", "Nguyen", email, "0912345678")
 
 
-def test_tc28_register_name_max_32_chars(driver):
-    """TC-28: Kiểm tra biên trên hợp lệ Họ (First Name = 32 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(firstname="A" * 32)
-    assert acc.is_account_created(), f"Mốc biên 32 ký tự bị từ chối: {acc.get_all_field_errors()}"
+def test_tc26_register_missing_lastname(page):
+    rejected(page, NAME, "lastname", last="")
 
 
-def test_tc29_register_name_over_max_33_chars(driver):
-    """TC-29: Kiểm tra vượt biên trên Họ (First Name = 33 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(firstname="A" * 33)
-    assert not acc.is_account_created()
-    assert "First Name must be between 1 and 32 characters!" in acc.get_all_field_errors()
+def test_tc27_register_duplicate_email(page, existing):
+    rejected(page, "Warning: E-Mail Address is already registered!", email=existing)
 
 
-def test_tc30_register_invalid_email_domain(driver):
-    """TC-30: Từ chối đăng ký khi địa chỉ Email sai cấu trúc tên miền."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(email="n06_thieu_domain@invalid", bypass_html5=True)
-    assert not acc.is_account_created()
-    assert "E-Mail Address does not appear to be valid!" in acc.get_all_field_errors()
+def test_tc28_register_email_missing_at(page):
+    page.register("minh.example.com", PASSWORD, native_error=True)
+    page.require_page("register")
+    box = page.find_visible(RegisterAccountLocators.EMAIL_INPUT)
+    assert box.get_property("value") == "minh.example.com"
+    assert page.driver.execute_script("return arguments[0].validity.typeMismatch", box)
+    message = box.get_property("validationMessage")
+    assert "@" in message, message
+    print(message)
 
 
-def test_tc31_register_phone_under_min_2_digits(driver):
-    """TC-31: Kiểm tra dưới biên dưới Số điện thoại (2 chữ số)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(telephone="09")
-    assert not acc.is_account_created()
-    assert "Telephone must be between 3 and 32 characters!" in acc.get_all_field_errors()
+def test_tc29_register_policy_unchecked(page):
+    rejected(page, "Warning: You must agree to the Privacy Policy!", agree=False)
 
 
-def test_tc32_register_phone_min_3_digits(driver):
-    """TC-32: Kiểm tra tại biên dưới hợp lệ Số điện thoại (3 chữ số)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(telephone="091")
-    assert acc.is_account_created(), f"Mốc SĐT 3 chữ số bị từ chối: {acc.get_all_field_errors()}"
+def test_tc30_register_confirm_mismatch(page):
+    rejected(page, MISMATCH, "confirm", confirm=OTHER)
 
 
-def test_tc33_register_phone_max_32_digits(driver):
-    """TC-33: Kiểm tra tại biên trên hợp lệ Số điện thoại (32 chữ số)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(telephone="0" * 32)
-    assert acc.is_account_created(), f"Mốc SĐT 32 chữ số bị từ chối: {acc.get_all_field_errors()}"
+def test_tc31_register_phone_two_characters(page):
+    rejected(page, "Telephone must be between 3 and 32 characters!", "telephone", phone="09")
 
 
-def test_tc34_register_phone_over_max_33_digits(driver):
-    """TC-34: Kiểm tra vượt biên trên Số điện thoại (33 chữ số)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(telephone="0" * 33)
-    assert not acc.is_account_created()
-    assert "Telephone must be between 3 and 32 characters!" in acc.get_all_field_errors()
+def test_tc32_register_password_three(page):
+    rejected(page, LIMIT, "password", password="123")
 
 
-def test_tc35_register_phone_reject_letters_and_symbols(driver):
-    """
-    TC-35: Từ chối khi nhập chữ cái/ký tự đặc biệt vào Số điện thoại ('abcdef@#$').
-    Phát hiện BUG-05 thực tế trên OpenCart 3.0 và chụp ảnh màn hình + phần tử tiêu đề (Tuần 8 - W3).
-    """
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(telephone="abcdef@#$")
-    if acc.is_account_created():
-        driver.save_screenshot(os.path.join(ANH_DIR, "BUG-05.png"))
-        acc.capture_element_screenshot(
-            CommonNavLocators.CONTENT_CONTAINER, os.path.join(ANH_DIR, "BUG-05-element.png")
-        )
-    assert not acc.is_account_created(), (
-        "BUG-05: Hệ thống vẫn tạo tài khoản thành công khi ô Telephone nhập chữ và ký tự đặc biệt 'abcdef@#$'!"
-    )
+def test_tc33_register_password_twenty_one(page):
+    """BUG-06. Giữ kỳ vọng 4–20 theo thông báo trên trang đăng ký."""
+    password = "A1b2" * 5 + "Z"
+    assert len(password) == 21
+    rejected(page, LIMIT, "password", password=password)
 
 
-# ==============================================================================
-# KBA-06: KIỂM TRA BIÊN MẬT KHẨU (3, 4, 20, 21), TRÙNG EMAIL & POLICY (TC-36..TC-42: 7 CA)
-# Lệnh lọc KBA-06: pytest kichban_tu_dong/test_cum2_account.py -k "password or duplicate or policy" -v
-# ==============================================================================
-
-def test_tc36_password_under_min_3_chars(driver):
-    """TC-36: Kiểm tra dưới biên dưới Mật khẩu (3 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(password="123", confirm="123")
-    assert not acc.is_account_created()
-    assert "Password must be between 4 and 20 characters!" in acc.get_all_field_errors()
+# KBA-06 • YC-08, YC-09, YC-10
+def test_tc34_login_click(page, existing):
+    sign_in(page, existing)
 
 
-def test_tc37_password_min_4_chars(driver):
-    """TC-37: Kiểm tra tại biên dưới hợp lệ Mật khẩu (4 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(password="1234", confirm="1234")
-    assert acc.is_account_created(), f"Mật khẩu 4 ký tự bị từ chối: {acc.get_all_field_errors()}"
+def test_tc35_login_wrong_password(page, existing):
+    page.open_login_page(reset_session=False)
+    page.login(existing, OTHER)
+    page.require_page("login")
+    page.expect_error(WRONG)
 
 
-def test_tc38_password_max_20_chars(driver):
-    """TC-38: Kiểm tra tại biên trên hợp lệ Mật khẩu (20 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    pw20 = "A1b2" * 5
-    acc.submit_register_form(password=pw20, confirm=pw20)
-    assert acc.is_account_created(), f"Mật khẩu 20 ký tự bị từ chối: {acc.get_all_field_errors()}"
+def test_tc36_login_empty(page):
+    page.open_login_page(reset_session=False)
+    assert page.email_input == page.password_input == ""
+    page.login("", "")
+    page.require_page("login")
+    page.expect_error(WRONG)
 
 
-def test_tc39_password_over_max_21_chars(driver):
-    """TC-39: Kiểm tra vượt biên trên Mật khẩu (21 ký tự)."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    pw21 = ("A1b2" * 5) + "Z"
-    acc.submit_register_form(password=pw21, confirm=pw21)
-    if acc.is_account_created():
-        driver.save_screenshot(os.path.join(ANH_DIR, "BUG-06.png"))
-    assert not acc.is_account_created(), (
-        "BUG-06: Hệ thống không chặn mật khẩu vượt quá 20 ký tự (21 ký tự vẫn tạo tài khoản thành công)!"
-    )
-    assert "Password must be between 4 and 20 characters!" in acc.get_all_field_errors()
+def test_tc37_login_enter(page, existing):
+    sign_in(page, existing, enter=True)
 
 
-def test_tc40_password_confirm_mismatch(driver):
-    """TC-40: Báo lỗi khi Password Confirm không khớp với Password."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(password="Test@1234", confirm="Test@9999")
-    assert not acc.is_account_created()
-    assert "Password confirmation does not match password!" in acc.get_all_field_errors()
+def test_tc38_logout_confirmation(page, existing):
+    sign_in(page, existing)
+    assert page.profile()[2] == existing
+    page.sign_out()
+    assert page.get_h1_text() == "Account Logout"
+    assert "You have been logged off your account." in page.find_visible(
+        CommonNavLocators.CONTENT_CONTAINER).text
 
 
-def test_tc41_duplicate_registered_email(driver, shared_account):
-    """TC-41: Chặn đăng ký mới khi dùng lại địa chỉ Email đã tồn tại."""
-    _ensure_shared_account(driver, shared_account)
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(email=shared_account["email"])
-    assert not acc.is_account_created()
-    assert "Warning: E-Mail Address is already registered!" in acc.get_alert_danger_text()
+def test_tc39_logout_revisit_account(page, existing):
+    sign_in(page, existing)
+    saved = page.driver.current_url
+    page.sign_out()
+    page.capture("logout")
+    page.driver.get(saved)
+    page.require_page("login")
+    assert "Returning Customer" in page.find_visible(CommonNavLocators.CONTENT_CONTAINER).text
+    page.find_visible(LoginPageLocators.EMAIL_INPUT)
+    page.find_visible(LoginPageLocators.PASSWORD_INPUT)
+    assert not page.is_at_my_account_dashboard()
 
 
-def test_tc42_policy_checkbox_unchecked(driver):
-    """TC-42: Chặn đăng ký khi bỏ tích checkbox đồng ý Privacy Policy."""
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(agree=False)
-    assert not acc.is_account_created()
-    assert "Warning: You must agree to the Privacy Policy!" in acc.get_alert_danger_text()
+def valid_mailbox(value):
+    """Kiểm tra sơ bộ định dạng, không khẳng định hộp thư tồn tại."""
+    value = value.strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", value):
+        return False
+    return value.rsplit("@", 1)[1].lower() not in {"example.com", "example.net", "example.org"}
 
 
-# ==============================================================================
-# KBA-07: ĐĂNG NHẬP (LOGINPAGE), KHÓA TẠM, QUÊN MK & SỔ ĐỊA CHỈ (TC-43..TC-49: 7 CA)
-# Lệnh lọc KBA-07: pytest kichban_tu_dong/test_cum2_account.py -k "login or forgot or profile or address" -v
-# ==============================================================================
-
-def test_tc43_login_valid_with_tab_and_enter_keys(driver, shared_account):
-    """
-    TC-43: Đăng nhập thành công qua LoginPage (Tuần 11) bằng tổ hợp phím `Keys.TAB` & `Keys.ENTER`
-    (Tuần 6 - W1) và kiểm tra Cookie phiên đăng nhập `OCSESSID` (Tuần 8 - W4).
-    """
-    _ensure_shared_account(driver, shared_account)
-    login_pg = LoginPage(driver)
-    login_pg.open_login_page()
-    login_pg.login_with_credentials(
-        shared_account["email"], shared_account["password"], submit_with_enter=True
-    )
-    assert login_pg.is_at_my_account_dashboard(), f"Đăng nhập thất bại, URL: {driver.current_url}"
-    assert "OCSESSID" in login_pg.get_session_cookie_names() or len(driver.get_cookies()) > 0
-    driver.save_screenshot(os.path.join(ANH_DIR, "TC-43-L2.png"))
+def reset_banner(driver):
+    for locator in (CommonNavLocators.ALERT_DANGER, CommonNavLocators.ALERT_SUCCESS):
+        for banner in driver.find_elements(*locator):
+            if banner.is_displayed() and banner.text.strip():
+                return locator, banner
+    return False
 
 
-def test_tc44_login_wrong_pass(driver, shared_account):
-    """TC-44: Từ chối đăng nhập khi đúng Email nhưng sai Mật khẩu."""
-    _ensure_shared_account(driver, shared_account)
-    temp_email = f"n06_wrongpw_{int(time.time() * 1000)}@example.com"
-    acc = AccountPage(driver)
-    acc.open_register()
-    acc.submit_register_form(email=temp_email, password="Test@1234")
-
-    login_pg = LoginPage(driver)
-    login_pg.open_login_page()
-    login_pg.login_with_credentials(temp_email, "SaiMatKhau123", submit_with_enter=False)
-    assert not login_pg.is_at_my_account_dashboard()
-    assert "No match for E-Mail Address and/or Password" in login_pg.get_danger_banner_text()
-
-
-def test_tc45_login_empty_credentials(driver):
-    """TC-45: Từ chối đăng nhập khi bỏ trống cả hai ô Email và Password (xóa sạch Cookie trước khi thử)."""
-    login_pg = LoginPage(driver)
-    login_pg.open_login_page()
-    login_pg.clear_all_browser_cookies()
-    login_pg.login_with_credentials("", "")
-    assert not login_pg.is_at_my_account_dashboard()
-    danger = login_pg.get_danger_banner_text()
-    assert ("No match for E-Mail Address and/or Password" in danger) or ("exceeded allowed number" in danger)
-
-
-def test_tc46_login_lockout_after_6_failed_attempts(driver):
-    """TC-46: Khóa tạm thời khi đăng nhập sai mật khẩu liên tiếp 6 lần."""
-    login_pg = LoginPage(driver)
-    lock_email = f"n06_lock_{int(time.time() * 1000)}@example.com"
-    login_pg.open_login_page()
-    for _ in range(6):
-        login_pg.login_with_credentials(lock_email, "WrongPass@999")
-    danger = login_pg.get_danger_banner_text()
-    assert "exceeded allowed number of login attempts" in danger, f"Thông báo thực tế: {danger}"
-
-
-def test_tc47_forgot_unregistered_and_valid_email(driver, shared_account):
-    """TC-47: Khôi phục mật khẩu qua liên kết Forgotten Password với Email lạ vs Email hợp lệ."""
-    _ensure_shared_account(driver, shared_account)
-    login_pg = LoginPage(driver)
-    login_pg.reset_session_via_logout_and_cookies()
-
-    login_pg.request_password_reset(f"chua_dk_{int(time.time())}@example.com")
-    assert "The E-Mail Address was not found in our records" in login_pg.get_danger_banner_text()
-
-    login_pg.request_password_reset(shared_account["email"])
-    assert "An email with a confirmation link has been sent" in login_pg.get_success_banner_text()
+@pytest.mark.skipif(
+    os.getenv("N06_CONFIRM_MAIL") != "1" or not valid_mailbox(os.getenv("N06_RESET_EMAIL", "")),
+    reason="TC-40 cần email thử hợp lệ, đã đăng ký và N06_CONFIRM_MAIL=1. Xem CUM2.md.",
+)
+def test_tc40_forgot_registered_mailbox(page, pytestconfig):
+    """Chỉ người kiểm thử mới xác nhận được thư trong hộp thư đã đăng ký."""
+    if pytestconfig.getoption("capture") != "no":
+        pytest.skip("TC-40 cần chạy riêng với -s để xác nhận thư.")
+    email = os.environ["N06_RESET_EMAIL"].strip()
+    print("Bắt đầu kiểm tra thư lúc", datetime.now().isoformat(timespec="seconds"))
+    page.request_password_reset(email)
+    try:
+        locator, banner = page.wait.until(reset_banner)
+    except TimeoutException:
+        pytest.fail("TC-40 không thấy phản hồi thành công hoặc cảnh báo. Kiểm tra trang và locator.")
+    if locator == CommonNavLocators.ALERT_DANGER:
+        pytest.fail("TC-40 bị từ chối trên website. Kiểm tra email đã đăng ký và cảnh báo.")
+    if "An email with a confirmation link has been sent" not in banner.text:
+        pytest.fail("TC-40 nhận thông báo khác dự kiến. Kiểm tra nội dung trước khi kết luận.")
+    # Chỉ lưu vùng thông báo nếu không chứa địa chỉ email.
+    if "@" not in banner.text:
+        path = page.evidence_folder / "TC-40-thong-bao.png"
+        if not banner.screenshot(str(path)):
+            pytest.fail("Không lưu được ảnh thông báo TC-40.")
+    while True:
+        try:
+            result = input("Có thư mới đúng người nhận, chứa liên kết đặt lại? [yes/no/blocked] ").strip().lower()
+        except EOFError:
+            pytest.skip("TC-40 chưa có xác nhận hộp thư.")
+        if result == "yes":
+            return
+        if result == "blocked":
+            pytest.skip("BLOCKED: chưa thể xác minh điều kiện gửi và nhận thư.")
+        if result == "no":
+            pytest.fail("TC-40 không nhận được thư hợp lệ trong điều kiện thử đã xác nhận.")
+        print("Chỉ nhập yes, no hoặc blocked. Không nhập mật khẩu, OTP hay liên kết.")
 
 
-def test_tc48_profile_update_and_change_pass(driver, shared_account):
-    """TC-48: Cập nhật Họ tên, SĐT (kiểm tra get_attribute) và Đổi mật khẩu trong My Account."""
-    _ensure_shared_account(driver, shared_account)
-    acc = AccountPage(driver)
-    acc.open_login()
-    acc.login(shared_account["email"], shared_account["password"])
-    assert acc.is_logged_in_dashboard()
-
-    acc.update_profile_info("Tung Anh Updated", "Nguyen", "0988776655")
-    assert "Your account has been successfully updated" in acc.get_alert_success_text()
-
-    acc.change_password("NewPass@2026")
-    assert "Your password has been successfully updated" in acc.get_alert_success_text()
-    acc.change_password(shared_account["password"])
-    assert "Your password has been successfully updated" in acc.get_alert_success_text()
+def test_tc41_forgot_unregistered(page):
+    page.request_password_reset(fresh_email())
+    page.require_page("forgotten")
+    page.expect_error("The E-Mail Address was not found in our records")
+    assert page.find_clickable(LoginPageLocators.EMAIL_INPUT).is_enabled()
 
 
-def test_tc49_address_book_add_and_block_default_delete(driver, shared_account):
-    """
-    TC-49: Thêm địa chỉ mới (dùng Select + Custom Wait __call__ ZoneOptionsLoaded)
-    và chặn xóa Địa chỉ mặc định trong Address Book.
-    """
-    _ensure_shared_account(driver, shared_account)
-    acc = AccountPage(driver)
-    acc.open_login()
-    acc.login(shared_account["email"], shared_account["password"])
+# KBA-07 • YC-11, YC-12, YC-13
+def test_tc42_profile_save_phone(page):
+    email = create(page)
+    before = page.profile()
+    assert before == ("Minh", "Nguyen", email, "0912345678")
+    page.telephone = "0988776655"
+    page.submit_form()
+    page.expect_success("Your account has been successfully updated")
+    page.capture("da-luu")
+    assert page.profile() == before[:3] + ("0988776655",)
 
-    acc.add_new_address(address1="12 Chua Boc, Dong Da", city="Ha Noi", set_default=True)
-    assert "Your address has been successfully added" in acc.get_alert_success_text()
 
-    acc.try_delete_first_address()
-    danger = acc.get_alert_danger_text()
-    assert (
-        "You must have at least one address!" in danger
-        or "You can not delete your default address!" in danger
-    ), f"Không chặn xóa địa chỉ mặc định: {danger}"
+def test_tc43_profile_keep_lastname(page):
+    page.register(fresh_email(), PASSWORD, phone="0988776655")
+    page.require_page("success")
+    page.follow("Continue")
+    before = page.profile()
+    assert before[1] == "Nguyen"
+    page.capture("truoc-sua")
+    page.lastname = ""
+    page.submit_form()
+    page.require_page("edit")
+    page.expect_error(NAME, "lastname")
+    page.capture("loi")
+    assert page.profile() == before
+
+
+def test_tc44_password_change_and_login(page):
+    email = create(page)
+    page.follow("Change your password")
+    page.password = page.confirm_password = NEW
+    page.submit_form()
+    page.expect_success("Your password has been successfully updated")
+    page.capture("da-doi")
+    page.sign_out()
+    sign_in(page, email, NEW)
+
+
+def test_tc45_password_confirm_mismatch(page, existing):
+    sign_in(page, existing)
+    page.follow("Change your password")
+    page.password, page.confirm_password = NEW, OTHER
+    page.submit_form()
+    page.require_page("password")
+    page.expect_error(MISMATCH, "confirm")
+
+
+@pytest.fixture
+def book(page):
+    create(page)
+    page.book()
+    assert page.addresses() == []
+    return page
+
+
+def check_book(page, *streets):
+    rows = page.addresses()
+    assert len(rows) == len(streets), rows
+    for street in streets:
+        assert sum(street in row.splitlines() for row in rows) == 1, rows
+    for row in rows:
+        assert all(part in row for part in ("Minh Nguyen", "Ha Noi 100000", "Viet Nam")), row
+
+
+def test_tc46_address_add_first(book):
+    book.new_address(HOME, True)
+    book.capture("them")
+    book.driver.refresh()
+    check_book(book, HOME)
+
+
+def test_tc47_address_edit(book):
+    book.new_address(HOME, True)
+    book.address_action(HOME, "Edit")
+    assert book.address_1 == HOME
+    book.address_1 = PRIMARY
+    book.submit_form()
+    book.expect_success("Your address has been successfully updated")
+    book.capture("sua")
+    book.driver.refresh()
+    check_book(book, PRIMARY)
+    assert HOME not in book.addresses()[0]
+
+
+@pytest.fixture
+def two_addresses(book):
+    book.new_address(PRIMARY, True)
+    book.new_address(SECOND, False)
+    check_book(book, PRIMARY, SECOND)
+    assert book.is_default(PRIMARY)
+    assert not book.is_default(SECOND)
+    book.capture("truoc-xoa")
+    return book
+
+
+def test_tc48_address_delete_secondary(two_addresses):
+    page = two_addresses
+    page.address_action(SECOND, "Delete")
+    page.expect_success("Your address has been successfully deleted")
+    page.capture("da-xoa")
+    page.driver.refresh()
+    check_book(page, PRIMARY)
+    assert SECOND not in page.addresses()[0]
+
+
+def test_tc49_address_keep_default(two_addresses):
+    page = two_addresses
+    page.address_action(PRIMARY, "Delete")
+    page.expect_error("You can not delete your default address!")
+    page.capture("canh-bao")
+    page.book()
+    check_book(page, PRIMARY, SECOND)

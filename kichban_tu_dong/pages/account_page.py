@@ -238,3 +238,121 @@ class AccountPage(LoginPage):
 
     def get_alert_success_text(self):
         return self.get_success_banner_text()
+
+
+class CustomerPage(AccountPage):
+    """Luồng kiểm thử Cụm 2. Giữ API AccountPage cũ cho các cụm dùng chung."""
+
+    from .cum2_cum3_locators import CustomerLocators as loc
+
+    def route(self):
+        from urllib.parse import urlparse, parse_qs
+        return parse_qs(urlparse(self.driver.current_url).query).get("route", [""])[0]
+
+    def require_page(self, route):
+        assert self.route() == "account/" + route, (
+            f"Cần account/{route}, nhận {self.route()}: {self.get_h1_text()} "
+            f"{self.get_alert_danger_text()} {self.get_all_field_errors()}"
+        )
+
+    def follow(self, label):
+        self.click(self.loc.content_link(label))
+
+    def sign_out(self):
+        self.click(self.loc.LOGOUT)
+        self.require_page("logout")
+
+    def register(self, email, password, phone="0912345678", last="Nguyen",
+                 confirm=None, agree=True, native_error=False):
+        self.open_url()
+        self.click(self.loc.MENU)
+        self.click(self.loc.REGISTER)
+        self.require_page("register")
+        self.firstname, self.lastname = "Minh", last
+        self.email, self.telephone = email, phone
+        self.password = password
+        self.confirm_password = password if confirm is None else confirm
+        assert len(self.password) == len(password), "Độ dài Password thực nhập khác dữ liệu"
+        assert self.telephone == phone
+        no = self.find_clickable(self.loc.NEWS_NO)
+        if not no.is_selected():
+            no.click()
+        policy = self.find_clickable(RegisterAccountLocators.PRIVACY_AGREE_CB)
+        if policy.is_selected() != agree:
+            policy.click()
+        assert policy.is_selected() == agree and no.is_selected()
+        if native_error:
+            self.click(self.loc.SUBMIT)
+        else:
+            self.submit_form()
+
+    def submit_form(self):
+        before = self.find_visible(CommonNavLocators.CONTENT_CONTAINER)
+        self.click(self.loc.SUBMIT)
+        self.wait.until(EC.staleness_of(before), "Biểu mẫu chưa chuyển trang")
+        self.find_visible(CommonNavLocators.CONTENT_CONTAINER)
+
+    def dashboard(self):
+        self.require_page("account")
+        assert "My Account" in [x.text for x in self.driver.find_elements(
+            *CommonNavLocators.PAGE_HEADING_H2)]
+        for label in ("Edit your account information", "Change your password"):
+            self.find_visible(self.loc.content_link(label))
+
+    def profile(self):
+        self.driver.get(self.EDIT_URL)
+        self.require_page("edit")
+        return self.firstname, self.lastname, self.email, self.telephone
+
+    def expect_error(self, message, field=None):
+        locator = self.loc.field_error(field) if field else CommonNavLocators.ALERT_DANGER
+        text = self.find_visible(locator).text
+        assert message in text, text
+        assert not self.get_alert_success_text()
+
+    def expect_success(self, message):
+        text = self.find_visible(CommonNavLocators.ALERT_SUCCESS).text
+        assert message in text, text
+
+    def book(self):
+        self.driver.get(self.ADDRESS_LIST_URL)
+        self.require_page("address")
+
+    def addresses(self):
+        return [row.text for row in self.driver.find_elements(*self.loc.ADDRESS_ROWS)]
+
+    def address_action(self, street, action):
+        from selenium.webdriver.common.by import By
+        rows = [row for row in self.driver.find_elements(*self.loc.ADDRESS_ROWS)
+                if street in row.text.splitlines()]
+        assert len(rows) == 1, f"Không xác định được dòng {street}: {self.addresses()}"
+        rows[0].find_element(By.LINK_TEXT, action).click()
+        if action == "Delete":
+            try:
+                WebDriverWait(self.driver, 1).until(EC.alert_is_present()).accept()
+            except TimeoutException:
+                pass
+        self.find_visible(CommonNavLocators.CONTENT_CONTAINER)
+
+    def new_address(self, street, default):
+        self.follow("New Address")
+        self.firstname, self.lastname = "Minh", "Nguyen"
+        self.address_1, self.city, self.postcode = street, "Ha Noi", "100000"
+        Select(self.find_visible(RegisterAccountLocators.ADDR_COUNTRY_SELECT)).select_by_visible_text("Viet Nam")
+        zone = RegisterAccountLocators.ADDR_ZONE_SELECT
+        self.wait.until(ZoneOptionsLoaded(zone, "Ha Noi"))
+        Select(self.find_visible(zone)).select_by_visible_text("Ha Noi")
+        radio = self.find_clickable(RegisterAccountLocators.DEFAULT_ADDR_YES_RADIO
+                                    if default else self.loc.DEFAULT_NO)
+        if not radio.is_selected():
+            radio.click()
+        assert radio.is_selected()
+        self.submit_form()
+        self.expect_success("Your address has been successfully added")
+
+    def is_default(self, street):
+        self.address_action(street, "Edit")
+        assert self.address_1 == street
+        result = self.find_visible(RegisterAccountLocators.DEFAULT_ADDR_YES_RADIO).is_selected()
+        self.book()
+        return result
