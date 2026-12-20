@@ -1,24 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Bộ kịch bản kiểm thử tự động Cụm 4: Checkout 6 bước, Lịch sử đơn & Đổi trả (25 ca: TC-75 -> TC-99).
-Đã cập nhật đồng bộ theo bộ Test Case thuần hộp đen v5 (DT05_Checkout_TestCases-v5.xlsx).
 
-Phạm vi yêu cầu Jira:
-- DT05-61 (YC-21): TC-75, TC-76, TC-77
-- DT05-62 (YC-22): TC-78, TC-79, TC-80, TC-81, TC-82
-- DT05-63 (YC-23): TC-83, TC-84, TC-85, TC-86
-- DT05-64 (YC-24): TC-87, TC-88, TC-89, TC-90
-- DT05-65 (YC-25): TC-91, TC-92, TC-93
-- DT05-66 (YC-26): TC-94, TC-95, TC-96
-- DT05-67 (YC-27): TC-97, TC-98, TC-99
-
-Lưu ý tương thích:
-- Tái sử dụng toàn bộ method/locator đã xác nhận trong pages/ từ bản gốc.
-- Các thao tác mới (Guest Checkout, popup Terms & Conditions, đếm đơn Order History,
-  xóa toàn bộ ô bắt buộc form Returns) dùng selector chuẩn giao diện OpenCart/TutorialsNinja Demo;
-  hãy đối chiếu lại nếu dự án có đổi ID/class trong pages/cum1_cum4_cum5_locators.py.
-- Đang giữ sản phẩm còn hàng HP LP3065 (id=47, Product 21) đã chạy ổn định ở bản gốc;
-  nếu muốn chuyển sang dữ liệu mẫu MacBook trong Excel v5, chỉ cần đổi 3 hằng số PRODUCT_IN_STOCK_* bên dưới.
 """
 from datetime import datetime, timedelta
 from decimal import Decimal
