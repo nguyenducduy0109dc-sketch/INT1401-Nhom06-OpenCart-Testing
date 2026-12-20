@@ -138,7 +138,8 @@ def test_tc60_sort_category_by_price_asc_and_desc(page):
 def test_tc63_detail_product_information_and_unbroken_images(page):
     """YC-17 – Đối chiếu thông tin, giá, thuế và ảnh MacBook."""
     page.ensure_usd()
-    page.macbook_details()
+    # Trạng thái đã đối chiếu trên TutorialsNinja ngày 20/12/2026.
+    page.macbook_details(expected_stock="Out Of Stock")
 
 
 def test_tc66_compare_two_products(page):

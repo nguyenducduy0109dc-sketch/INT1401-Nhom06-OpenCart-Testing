@@ -84,10 +84,12 @@ class SearchReviewPage(BasePage):
         assert "There is no product that matches the search criteria." in self.visible(Nav.CONTENT_CONTAINER).text
 
     def category(self, laptops=False):
-        parent, child = ((Nav.NAV_LAPTOPS_MENU, Nav.NAV_SHOW_ALL_LAPTOPS)
-                         if laptops else (Nav.NAV_DESKTOPS_MENU, Nav.NAV_SHOW_ALL_DESKTOPS))
-        ActionChains(self.driver).move_to_element(self.visible(parent)).perform()
-        self.click(child)
+        menu = self.visible(Nav.NAV_LAPTOPS_MENU if laptops else Nav.NAV_DESKTOPS_MENU)
+        ActionChains(self.driver).move_to_element(menu).perform()
+        # Tìm trong đúng menu vì nhãn Show All có thể dính liền tên danh mục.
+        child = menu.find_element(By.XPATH, "../div/a[@class='see-all']")
+        assert child.get_attribute("href") == menu.get_attribute("href")
+        self.wait.until(EC.element_to_be_clickable(child)).click()
         self.visible(Search.SORT_SELECT)
 
     def sort(self, option):
@@ -121,15 +123,18 @@ class SearchReviewPage(BasePage):
     def description(self):
         return self.visible((By.ID, "tab-description")).text
 
-    def macbook_details(self):
+    def macbook_details(self, expected_stock):
         card = self.card("MacBook")
         assert self.price(card) == Decimal("602.00")
         tax = card.find_element(By.CSS_SELECTOR, ".price-tax").text.replace(" ", "")
         assert tax == "ExTax:$500.00"
         self.open_card("MacBook")
         content = self.visible(Nav.CONTENT_CONTAINER).text.replace(" ", "")
-        for field in ("Brand:Apple", "ProductCode:Product16", "Availability:InStock", "$602.00", tax):
+        for field in ("Brand:Apple", "ProductCode:Product16", "$602.00", tax):
             assert field in content, field
+        stock = self.visible((By.XPATH, "//div[@id='content']//li[starts-with(normalize-space(.), 'Availability:')]"))
+        actual_stock = stock.text.partition(":")[2].strip()
+        assert actual_stock == expected_stock, f"MacBook: expected {expected_stock!r}, got {actual_stock!r}"
         images = self.wait.until(EC.presence_of_all_elements_located(Review.PRODUCT_IMAGES))
         self.wait.until(lambda d: all(d.execute_script(
             "return arguments[0].complete && arguments[0].naturalWidth > 0", img
